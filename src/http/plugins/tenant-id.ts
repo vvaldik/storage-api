@@ -19,6 +19,20 @@ export const tenantId = fastifyPlugin(
     fastify.decorateRequest('tenantId', defaultTenantId)
     fastify.addHook('onRequest', async (request) => {
       if (!isMultitenant || !requestXForwardedHostRegExp) return
+
+      // X-Tenant-Id resolution (fork addition). A non-proxy-managed header set
+      // by the gateway on each per-tenant route. Unlike X-Forwarded-Host — which
+      // nginx/Kong rewrite to the raw public host AFTER the access-phase Lua, so a
+      // gateway-injected canonical never reaches Storage — X-Tenant-Id propagates
+      // intact. The gateway strips any inbound client copy and sets the route's
+      // canonical value, so the value seen here is trusted. Takes precedence; when
+      // absent it falls through to the upstream X-Forwarded-Host regex flow below.
+      const xTenantId = request.headers['x-tenant-id']
+      if (typeof xTenantId === 'string' && xTenantId !== '') {
+        request.tenantId = xTenantId
+        return
+      }
+
       const xForwardedHost = request.headers['x-forwarded-host']
       if (typeof xForwardedHost !== 'string') return
       const result = xForwardedHost.match(requestXForwardedHostRegExp)
